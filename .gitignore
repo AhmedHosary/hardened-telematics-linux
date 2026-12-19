@@ -1,0 +1,10 @@
+/build/
+/out/
+/poky/
+/meta-openembedded/
+/meta-selinux/
+keys/
+*.key
+report.md
+qemu-console.log
+__pycache__/

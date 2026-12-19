@@ -1,0 +1,57 @@
+policy_module(tcu, 1.0.0)
+
+########################################
+#
+# Telematics service: its own domain. Anything not allowed here is denied,
+# even when Linux permissions (DAC) would allow it.
+#
+
+type tcu_app_t;
+type tcu_app_exec_t;
+init_daemon_domain(tcu_app_t, tcu_app_exec_t)
+
+# Private state, written only by the service
+type tcu_var_lib_t;
+files_type(tcu_var_lib_t)
+
+# Vehicle configuration: the service may read it, never write it
+type vehicle_conf_t;
+files_type(vehicle_conf_t)
+
+# Private state of the OTA agent: the service has no access at all
+type ota_var_lib_t;
+files_type(ota_var_lib_t)
+
+########################################
+#
+# tcu_app_t policy
+#
+
+allow tcu_app_t self:process { signal_perms getsched setsched };
+allow tcu_app_t self:fifo_file rw_fifo_file_perms;
+allow tcu_app_t self:unix_stream_socket create_stream_socket_perms;
+allow tcu_app_t self:unix_dgram_socket create_socket_perms;
+
+# Diagnostic port 42042 on loopback. Only bind/listen/accept: no outgoing
+# connections (no name_connect), so a compromised service cannot reach out.
+allow tcu_app_t self:tcp_socket create_stream_socket_perms;
+corenet_tcp_bind_generic_node(tcu_app_t)
+corenet_tcp_bind_all_unreserved_ports(tcu_app_t)
+corenet_tcp_bind_generic_port(tcu_app_t)
+corenet_tcp_sendrecv_generic_if(tcu_app_t)
+corenet_tcp_sendrecv_generic_node(tcu_app_t)
+
+manage_dirs_pattern(tcu_app_t, tcu_var_lib_t, tcu_var_lib_t)
+manage_files_pattern(tcu_app_t, tcu_var_lib_t, tcu_var_lib_t)
+files_search_var_lib(tcu_app_t)
+
+list_dirs_pattern(tcu_app_t, vehicle_conf_t, vehicle_conf_t)
+read_files_pattern(tcu_app_t, vehicle_conf_t, vehicle_conf_t)
+
+kernel_read_system_state(tcu_app_t)
+files_read_etc_files(tcu_app_t)
+libs_use_ld_so(tcu_app_t)
+libs_use_shared_libs(tcu_app_t)
+miscfiles_read_localization(tcu_app_t)
+logging_send_syslog_msg(tcu_app_t)
+init_use_fds(tcu_app_t)

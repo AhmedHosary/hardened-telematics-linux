@@ -1,0 +1,39 @@
+[Unit]
+Description=Telematics service (hardened)
+After=systemd-tmpfiles-setup.service
+Wants=systemd-tmpfiles-setup.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tcu-app --data-dir /var/lib/tcu
+Restart=on-failure
+RestartSec=2
+
+# --- DAC: own unprivileged user, no capabilities, no way to gain more ---
+User=tcu
+Group=tcu
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+
+# --- File system view: system is read-only, only its own state is writable ---
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/tcu
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+# --- cgroups v2 resource limits ---
+CPUQuota=20%
+MemoryMax=32M
+MemorySwapMax=0
+TasksMax=16
+
+# --- SELinux: the binary is labeled tcu_app_exec_t and init transitions the
+# process into the tcu_app_t domain (see meta-tcu/recipes-security/refpolicy).
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,95 @@
+name: yocto image
+
+# Full image build (Yocto scarthgap, qemuarm64) and the QEMU security tests.
+# It takes hours on a hosted runner, so it runs on demand and when the layer
+# changes, not on every push.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "meta-tcu/**"
+      - "kas/**"
+      - "app/**"
+      - "boot/**"
+      - "scripts/**"
+      - "tests/qemu_boot_test.py"
+      - ".github/workflows/yocto.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yocto-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/local/share/powershell /usr/share/swift
+          sudo docker image prune -af >/dev/null || true
+          df -h /
+
+      - name: Host packages for Yocto
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gawk wget git diffstat unzip texinfo gcc build-essential \
+            chrpath socat cpio python3 python3-pip python3-pexpect xz-utils debianutils \
+            iputils-ping python3-git python3-jinja2 python3-subunit zstd lz4 file locales \
+            libacl1 qemu-system-arm u-boot-tools device-tree-compiler
+          sudo locale-gen en_US.UTF-8
+          # Ubuntu 24.04 blocks unprivileged user namespaces, which bitbake uses
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pipx install kas
+
+      - name: Restore download and shared-state caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/downloads
+            build/sstate-cache
+          key: yocto-scarthgap-${{ hashFiles('kas/**', 'meta-tcu/**', 'app/**') }}
+          restore-keys: yocto-scarthgap-
+
+      - name: Build tcu-image
+        env:
+          DL_DIR: ${{ github.workspace }}/build/downloads
+          SSTATE_DIR: ${{ github.workspace }}/build/sstate-cache
+        run: kas build kas/tcu.yml
+
+      - name: Save caches
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/downloads
+            build/sstate-cache
+          key: yocto-scarthgap-${{ hashFiles('kas/**', 'meta-tcu/**', 'app/**') }}-${{ github.run_id }}
+
+      - name: Sign the kernel into a FIT (verified boot)
+        run: scripts/sign-fit.sh build/tmp/deploy/images/qemuarm64 out/signed
+
+      - name: Boot in QEMU and test every layer
+        run: |
+          python3 tests/qemu_boot_test.py --signed out/signed \
+            --rootfs build/tmp/deploy/images/qemuarm64/tcu-image-qemuarm64.rootfs.ext4 \
+            --report out/report.md --log out/qemu-console.log
+
+      - if: always()
+        run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tcu-test-report
+          path: |
+            out/report.md
+            out/qemu-console.log
+          retention-days: 14

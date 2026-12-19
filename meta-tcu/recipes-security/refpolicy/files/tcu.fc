@@ -1,0 +1,4 @@
+/usr/bin/tcu-app	--	gen_context(system_u:object_r:tcu_app_exec_t,s0)
+/var/lib/tcu(/.*)?		gen_context(system_u:object_r:tcu_var_lib_t,s0)
+/var/lib/vehicle(/.*)?		gen_context(system_u:object_r:vehicle_conf_t,s0)
+/var/lib/ota(/.*)?		gen_context(system_u:object_r:ota_var_lib_t,s0)

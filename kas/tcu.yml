@@ -1,0 +1,53 @@
+# Reproducible build of the hardened TCU image with kas (https://kas.readthedocs.io)
+#   pip install kas
+#   kas build kas/tcu.yml
+header:
+  version: 14
+
+machine: qemuarm64
+distro: poky
+target: tcu-image
+
+repos:
+  meta-tcu:
+    path: meta-tcu
+
+  poky:
+    url: https://git.yoctoproject.org/poky
+    branch: scarthgap
+    layers:
+      meta:
+      meta-poky:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    branch: scarthgap
+    layers:
+      meta-oe:
+      meta-python:
+      meta-networking:
+      meta-perl:
+
+  meta-selinux:
+    url: https://git.yoctoproject.org/meta-selinux
+    branch: scarthgap
+
+local_conf_header:
+  security: |
+    INIT_MANAGER = "systemd"
+    DISTRO_FEATURES:append = " acl xattr pam selinux seccomp"
+    PREFERRED_PROVIDER_virtual/refpolicy = "refpolicy-targeted"
+    # Compiler hardening for every package (stack protector, FORTIFY, PIE, RELRO)
+    require conf/distro/include/security_flags.inc
+    # U-Boot for the verified boot chain, deployed next to the kernel
+    EXTRA_IMAGEDEPENDS:append = " u-boot"
+    KERNEL_IMAGETYPE = "Image"
+  build: |
+    INHERIT += "rm_work"
+    BB_NUMBER_THREADS ?= "8"
+    PARALLEL_MAKE ?= "-j 8"
+    # Reuse the Yocto Project's public shared-state cache when it matches
+    BB_HASHSERVE_UPSTREAM = "wss://hashserv.yoctoproject.org/ws"
+    SSTATE_MIRRORS ?= "file://.* http://sstate.yoctoproject.org/all/PATH;downloadfilename=PATH"
+    BB_HASHSERVE = "auto"
+    BB_SIGNATURE_HANDLER = "OEEquivHash"
