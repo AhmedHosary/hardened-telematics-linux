@@ -184,7 +184,7 @@ def boot_and_check(signed: str, rootfs: str, log, rep: Report) -> list[str]:
     child = spawn(signed, rootfs, os.path.join(signed, "boot.img"), log)
     child.expect(r"sha256,rsa2048:tcu-dev\+ OK", timeout=120)
     rep.check("verified boot: signed kernel accepted by U-Boot", True, "sha256,rsa2048:tcu-dev+ OK")
-    child.expect("login:", timeout=1800)
+    child.expect("login:", timeout=900)
     child.sendline("root")
     child.expect(r"[#$] ", timeout=120)
     child.sendline(f"export PS1='{PROMPT}'")
@@ -231,6 +231,10 @@ def main() -> int:
             attack_lines = boot_and_check(args.signed, rootfs, log, rep)
         except (pexpect.TIMEOUT, pexpect.EOF) as e:
             rep.check("boot and runtime checks completed", False, type(e).__name__)
+            log.flush()
+            with open(args.log, errors="replace") as f:
+                tail = f.read().splitlines()[-120:]
+            print("---- last console lines ----", *tail, sep="\n")
 
     with open(args.report, "w") as f:
         f.write(rep.markdown(attack_lines))
