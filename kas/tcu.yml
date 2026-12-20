@@ -48,6 +48,8 @@ local_conf_header:
     DISTRO_FEATURES:remove = "x11 wayland opengl vulkan alsa bluetooth wifi nfc 3g pulseaudio gobject-introspection-data"
     PACKAGE_CLASSES = "package_ipk"
     INHERIT:remove = "create-spdx"
+    # meta-oe's Rust coreutils needs meta-clang, which this image does not use
+    BBMASK += "meta-oe/recipes-core/uutils-coreutils/"
   build: |
     INHERIT += "rm_work"
     BB_NUMBER_THREADS ?= "8"
