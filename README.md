@@ -26,6 +26,15 @@ flowchart LR
 | cgroups v2 | `CPUQuota=20%`, `MemoryMax=32M`, `TasksMax=16` | `tcu-app.service` |
 | SELinux | Own domain `tcu_app_t` in enforcing mode: may serve on loopback and write its own state, may not connect out, write `/tmp` or touch other apps' data | `meta-tcu/recipes-security/refpolicy` |
 
+## Demo
+
+![Boot in QEMU: a tampered kernel refused, the signed one booted, each layer checked, the attack demo](https://github.com/AhmedHosary/hardened-telematics-linux/raw/demo-recordings/tcu-demo.gif)
+
+Recorded by CI on every image build: [MP4](https://github.com/AhmedHosary/hardened-telematics-linux/raw/demo-recordings/tcu-demo.mp4).
+To boot the same image on your PC, download the `tcu-qemu-image` artifact from the latest
+[yocto image run](https://github.com/AhmedHosary/hardened-telematics-linux/actions/workflows/yocto.yml)
+and run `./run.sh` (Linux or WSL2 with `qemu-system-arm`).
+
 ## Attack demo
 
 The service has a deliberately weak diagnostic command. An overlong argument
