@@ -127,7 +127,7 @@ jobs:
         run: |
           D=out/tcu-qemu
           mkdir -p "$D"
-          cp out/signed/u-boot.bin out/signed/tcu-virt.dtb out/signed/boot.img "$D"/
+          cp out/signed/u-boot.bin out/signed/tcu-virt.dtb out/signed/boot.img out/signed/tcu.itb "$D"/
           cp build/tmp/deploy/images/qemuarm64/tcu-image-qemuarm64.rootfs.ext4 "$D"/rootfs.ext4
           python3 - "$D" <<'PY'
           import shutil, sys, tempfile
