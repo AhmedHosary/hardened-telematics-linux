@@ -37,8 +37,11 @@ trap 'rm -rf "$work"' EXIT
 cp "$DEPLOY/Image" "$work/Image"
 cp "$HERE/boot/tcu-fit.its" "$work/"
 
-# The device tree QEMU hands to U-Boot, with our public key added.
-qemu-system-aarch64 "${QEMU_MACHINE[@]}" -nographic -machine dumpdtb="$OUT/tcu-virt.dtb" >/dev/null 2>&1 || true
+# The device tree QEMU hands to U-Boot, with our public key added. Dump it with
+# the firmware loaded, as at boot: QEMU then leaves the PL061 GPIO out of the
+# tree, and a tree that still lists it makes the kernel abort while probing it.
+qemu-system-aarch64 "${QEMU_MACHINE[@]}" -nographic -bios "$DEPLOY/u-boot.bin" \
+    -machine dumpdtb="$OUT/tcu-virt.dtb" >/dev/null 2>&1 || true
 test -s "$OUT/tcu-virt.dtb"
 
 # Build the FIT, sign the configuration, write the key into the dtb as required.
