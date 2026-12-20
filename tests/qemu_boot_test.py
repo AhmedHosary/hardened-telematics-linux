@@ -180,13 +180,25 @@ def runtime_checks(child: pexpect.spawn, rep: Report) -> list[str]:
     return lines
 
 
+def login(child: pexpect.spawn, tries: int = 5) -> None:
+    """Log in as root on the serial console, after the login prompt was seen.
+
+    systemd can restart the serial getty late in boot (after the virtual
+    console setup), which swallows a login typed too early; try again then.
+    """
+    for _ in range(tries):
+        child.sendline("root")
+        if child.expect([r"[#$] ", "login:"], timeout=60) == 0:
+            return
+    raise pexpect.TIMEOUT("no shell after logging in as root")
+
+
 def boot_and_check(signed: str, rootfs: str, log, rep: Report) -> list[str]:
     child = spawn(signed, rootfs, os.path.join(signed, "boot.img"), log)
     child.expect(r"sha256,rsa2048:tcu-dev\+ OK", timeout=120)
     rep.check("verified boot: signed kernel accepted by U-Boot", True, "sha256,rsa2048:tcu-dev+ OK")
     child.expect("login:", timeout=900)
-    child.sendline("root")
-    child.expect(r"[#$] ", timeout=120)
+    login(child)
     child.sendline(f"export PS1='{PROMPT}'")
     child.expect_exact(PROMPT)
     child.expect_exact(PROMPT)

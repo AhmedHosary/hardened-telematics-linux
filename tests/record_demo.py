@@ -25,7 +25,7 @@ import time
 import pexpect
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu_boot_test import make_bad_images, spawn  # noqa: E402
+from qemu_boot_test import login, make_bad_images, spawn  # noqa: E402
 
 WIDTH, HEIGHT = 120, 34
 MARK = "\x1b]0;tcu\x07"  # invisible: sets the terminal title, used to find the prompt
@@ -152,8 +152,7 @@ def scene_signed(signed: str, rootfs: str, cast: Cast) -> None:
 
     # log in and set up the shell without recording the plumbing
     cast.muted = True
-    child.sendline("root")
-    child.expect(r"[#$] ", timeout=120)
+    login(child)
     child.sendline(f"export TERM=xterm-256color SYSTEMD_PAGER= SYSTEMD_COLORS=1; "
                    f"stty cols {WIDTH} rows {HEIGHT}; "
                    f"export PS1=\"$(printf '\\033]0;tcu\\007')root@$(hostname):~# \"")
