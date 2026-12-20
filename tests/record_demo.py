@@ -113,6 +113,7 @@ class Cast:
 
     def type(self, text: str) -> None:
         """Type a line like a person: uneven pace, the odd typo fixed with backspace."""
+        start = self.t
         self.t += random.uniform(0.6, 1.5)
         for ch in text:
             if ch.isalpha() and random.random() < 0.02:
@@ -124,6 +125,9 @@ class Cast:
             self.emit(ch)
         self.t += random.uniform(0.25, 0.6)
         self.emit("\r\n")
+        # let the system live through the same time the typing took on screen,
+        # so a service restart or a log line is where a person would see it
+        time.sleep(min(self.t - start, 8.0))
         self.last = time.monotonic()
 
     def close(self) -> None:
