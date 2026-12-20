@@ -25,7 +25,7 @@ import time
 import pexpect
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu_boot_test import login, make_bad_images, spawn  # noqa: E402
+from qemu_boot_test import login, make_bad_images, spawn
 
 WIDTH, HEIGHT = 120, 34
 MARK = "\x1b]0;tcu\x07"  # invisible: sets the terminal title, used to find the prompt
@@ -67,8 +67,8 @@ class Cast:
     """
 
     def __init__(self, path: str, raw_path: str, title: str):
-        self.f = open(path, "w")
-        self.raw = open(raw_path, "w")
+        self.f = open(path, "w")  # noqa: SIM115 - kept open for the whole recording
+        self.raw = open(raw_path, "w")  # noqa: SIM115
         header = {"version": 2, "width": WIDTH, "height": HEIGHT, "timestamp": int(time.time()),
                   "title": title, "env": {"TERM": "xterm-256color", "SHELL": "/bin/sh"}}
         self.f.write(json.dumps(header) + "\n")
