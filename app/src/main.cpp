@@ -174,7 +174,10 @@ int main(int argc, char** argv) {
         usage();
         return 2;
     }
-    openlog("tcu-app", LOG_PID | LOG_PERROR | LOG_NDELAY, LOG_DAEMON);
+    // Copy log lines to stderr only when run by hand: under systemd, stderr
+    // also goes to the journal and every line would be logged twice.
+    const int to_stderr = isatty(STDERR_FILENO) ? LOG_PERROR : 0;
+    openlog("tcu-app", LOG_PID | LOG_NDELAY | to_stderr, LOG_DAEMON);
 
     struct sigaction sa{};
     sa.sa_handler = on_signal;
