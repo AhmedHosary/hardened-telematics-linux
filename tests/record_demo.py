@@ -47,7 +47,7 @@ TOUR = [
     "getfacl /var/lib/vehicle/config.json",
     "ls /dev/mem",
     "tcu-attack",
-    "journalctl -u tcu-app -o cat | grep BLOCKED",
+    "journalctl -t tcu-app -o cat | grep BLOCKED | cut -d'|' -f1,2",
     "systemctl is-active tcu-app",
 ]
 
