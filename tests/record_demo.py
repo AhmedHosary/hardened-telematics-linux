@@ -6,8 +6,7 @@
 The recording shows, in order: U-Boot refusing a tampered kernel, the signed
 kernel booting, a root login on the debug console, a look at every security
 layer of the running service, and the attack demo. Commands are typed into
-the recording at a human pace; long boot output is sped up so the whole demo
-stays around two minutes. Render it with agg (GIF) or play it with
+the recording at a normal human pace; only the emulated boot is sped up. Render it with agg (GIF) or play it with
 asciinema-player.
 """
 from __future__ import annotations
@@ -16,7 +15,6 @@ import argparse
 import json
 import os
 import random
-import re
 import shutil
 import sys
 import tempfile
@@ -27,35 +25,41 @@ import pexpect
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qemu_boot_test import login, make_bad_images, spawn
 
-WIDTH, HEIGHT = 120, 34
-MARK = "\x1b]0;tcu\x07"  # invisible: sets the terminal title, used to find the prompt
-PROMPT_RE = re.escape(MARK) + r"[^\r\n]*# "
-CYAN, YELLOW, RESET = "\x1b[1;36m", "\x1b[1;33m", "\x1b[0m"
+WIDTH, HEIGHT = 150, 36
+# the default Poky prompt, e.g. "root@qemuarm64:~# "
+PROMPT_RE = r"root@[\w-]+:[^\r\n#]*# "
+HOST_PROMPT = "\x1b[1;32mahmed@ubuntu\x1b[0m:\x1b[1;34m~/tcu-qemu\x1b[0m$ "
 
+# What a person would type to look around. {pid} is filled in from pidof.
 TOUR = [
-    "# Logged in on the debug serial console. What is this system?",
-    "uname -sr; grep PRETTY_NAME /etc/os-release",
-    "# MAC: SELinux is enforcing, and the service has its own domain",
+    "uname -a",
     "getenforce",
-    "ps -eo label,user,pid,comm | grep -E 'LABEL|tcu-app'",
-    "# DAC + seccomp: non-root uid, no privileges, seccomp filter mode 2",
-    "PID=$(systemctl show -p MainPID --value tcu-app)",
-    "grep -E '^(Uid|NoNewPrivs|Seccomp|CapEff|CapBnd):' /proc/$PID/status",
-    "# cgroups v2: memory, task and CPU limits of the service",
-    "cd /sys/fs/cgroup/system.slice/tcu-app.service; cat memory.max pids.max cpu.max; cd",
-    "# ACL: the service may read the vehicle config, never write it",
-    "getfacl -p /var/lib/vehicle/config.json",
-    "# Kernel hardening",
-    "ls /dev/mem; sysctl kernel.kptr_restrict kernel.dmesg_restrict kernel.yama.ptrace_scope",
-    "# Now simulate a compromise: the payload runs 13 attacks from inside the service",
-    "tcu-attack; sleep 8",
-    "journalctl -u tcu-app -o cat | grep -E '\\[attack\\] step (0|1[0-2])' | cut -d'|' -f1,2,4",
-    "# Step 13 grabbed 256 MiB: the cgroup memory limit killed it, systemd restarted it",
-    "dmesg | grep 'Memory cgroup out of memory' | sed -E 's/.*(Memory cgroup.*\\(tcu-app\\)).*/\\1/'",
+    "pidof tcu-app",
+    "cat /proc/{pid}/attr/current",
+    "grep Uid /proc/{pid}/status",
+    "grep Seccomp /proc/{pid}/status",
+    "grep Cap /proc/{pid}/status",
+    "cd /sys/fs/cgroup/system.slice/tcu-app.service",
+    "cat memory.max",
+    "cat pids.max",
+    "cat cpu.max",
+    "cd",
+    "getfacl /var/lib/vehicle/config.json",
+    "ls /dev/mem",
+    "tcu-attack",
+    "journalctl -u tcu-app -o cat | grep BLOCKED",
     "systemctl is-active tcu-app",
-    "# Steps 6 and 11 are allowed by Linux permissions: SELinux is what stopped them",
-    "dmesg | grep 'denied.*tcu' | sed -E 's/.*(\\{ .* \\}).*(tcontext=[^ ]*) (tclass=[^ ]*).*/\\1 \\2 \\3/'",
 ]
+
+
+def key_delay(ch: str) -> float:
+    """Time before one key press, roughly a person typing 40-60 words a minute."""
+    d = min(max(random.gauss(0.14, 0.045), 0.06), 0.32)
+    if ch in " /|-._'":
+        d += random.uniform(0.03, 0.15)
+    if random.random() < 0.03:
+        d += random.uniform(0.3, 0.8)  # a short hesitation
+    return d
 
 
 class Cast:
@@ -108,77 +112,86 @@ class Cast:
         self.last = time.monotonic()
 
     def type(self, text: str) -> None:
+        """Type a line like a person: uneven pace, the odd typo fixed with backspace."""
+        self.t += random.uniform(0.6, 1.5)
         for ch in text:
-            self.t += random.uniform(0.025, 0.07)
+            if ch.isalpha() and random.random() < 0.02:
+                self.t += key_delay(ch)
+                self.emit(random.choice("asdfghjklqwertyuiop"))
+                self.t += random.uniform(0.25, 0.5)
+                self.emit("\b \b")
+            self.t += key_delay(ch)
             self.emit(ch)
-        self.t += 0.25
+        self.t += random.uniform(0.25, 0.6)
         self.emit("\r\n")
         self.last = time.monotonic()
-
-    def caption(self, text: str, clear: bool = False) -> None:
-        self.emit(("\x1b[2J\x1b[H" if clear else "\r\n") + f"{CYAN}>>> {text}{RESET}\r\n\r\n")
-        self.pause(2.0)
 
     def close(self) -> None:
         self.f.close()
         self.raw.close()
 
 
+def wait_for_exit(child: pexpect.spawn) -> None:
+    try:
+        child.expect(pexpect.EOF, timeout=20)
+    except pexpect.TIMEOUT:
+        child.terminate(force=True)
+
+
 def scene_tampered(signed: str, rootfs: str, img: str, cast: Cast) -> None:
-    cast.caption("Verified boot: U-Boot is given a kernel with ONE byte changed", clear=True)
+    cast.emit(HOST_PROMPT)
+    cast.type("./run.sh tampered.img")
     cast.scale, cast.cap = 1.0, 0.6
     child = spawn(signed, rootfs, img, cast)
     child.expect("VERIFIED BOOT FAILED", timeout=120)
-    try:
-        child.expect(pexpect.TIMEOUT, timeout=2)  # let the rest of the message print
-    except pexpect.EOF:
-        pass
-    child.terminate(force=True)
-    cast.emit(f"\r\n{YELLOW}Refused: the signature no longer matches, the unit powers off.{RESET}\r\n")
-    cast.pause(3.5)
+    wait_for_exit(child)
+    cast.emit("\r\n" + HOST_PROMPT)
+    cast.pause(2.5)
 
 
 def scene_signed(signed: str, rootfs: str, cast: Cast) -> None:
-    cast.caption("Now the genuine signed kernel: verified, booted, SELinux enforcing", clear=True)
+    cast.type("./run.sh")
     cast.scale, cast.cap = 1.0, 0.6
     child = spawn(signed, rootfs, os.path.join(signed, "boot.img"), cast)
     child.timeout = 120
     child.expect(r"sha256,rsa2048:tcu-dev\+ OK", timeout=120)
-    cast.pause(1.0)  # hold on the signature check
     child.expect("Starting kernel", timeout=60)
-    cast.pause(1.0)
-    cast.scale, cast.cap = 0.1, 0.08  # the emulated kernel and systemd boot, sped up
+    cast.scale, cast.cap = 0.3, 0.3  # the emulated kernel and systemd boot, sped up
     child.expect("login:", timeout=900)
     cast.scale, cast.cap = 1.0, 1.0
-    cast.pause(1.0)
 
-    # log in and set up the shell without recording the plumbing
+    # log in, then quiet the kernel console and size the terminal, unrecorded
     cast.muted = True
     login(child)
-    child.sendline(f"dmesg -n 1; export TERM=xterm-256color SYSTEMD_PAGER= SYSTEMD_COLORS=0; "
-                   f"stty cols {WIDTH} rows {HEIGHT}; "
-                   f"export PS1=\"$(printf '\\033]0;tcu\\007')root@$(hostname):~# \"")
+    child.sendline(f"dmesg -n 1; export SYSTEMD_PAGER= SYSTEMD_COLORS=0; stty cols {WIDTH} rows {HEIGHT}")
     child.expect(PROMPT_RE, timeout=60)
     prompt = child.after
     cast.muted = False
     cast.type("root")
-    cast.pause(0.6)
+    cast.pause(0.8)
     cast.emit(prompt)
-    cast.pause(1.0)
 
+    pid = ""
     for cmd in TOUR:
+        cmd = cmd.format(pid=pid)
         cast.type(cmd)
         cast.drop_echo = True
         child.sendline(cmd)
         child.expect(PROMPT_RE, timeout=180)
-        cast.pause(0.8 if cmd.startswith("#") else 2.2)
+        if cmd.startswith("pidof"):
+            words = child.before.replace("\r", "").split()
+            pid = next((w for w in reversed(words) if w.isdigit()), "1")
+        lines = child.before.count("\n")
+        cast.pause(min(1.2 + 0.25 * lines, 5.0))  # time to read the output
 
-    cast.emit(f"\r\n{YELLOW}13 of 13 attacks contained. Every layer assumes the one before it "
-              f"was broken.{RESET}\r\n")
-    cast.pause(4.0)
-    cast.muted = True
+    cast.type("poweroff")
+    cast.drop_echo = True
     child.sendline("poweroff")
-    child.expect([pexpect.EOF, pexpect.TIMEOUT], timeout=120)
+    cast.scale, cast.cap = 0.3, 0.3
+    wait_for_exit(child)
+    cast.scale, cast.cap = 1.0, 1.0
+    cast.emit("\r\n" + HOST_PROMPT)
+    cast.pause(3.0)
 
 
 def main() -> int:

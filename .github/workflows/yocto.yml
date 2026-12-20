@@ -103,7 +103,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           curl -fsSL -o /tmp/agg https://github.com/asciinema/agg/releases/download/v1.7.0/agg-x86_64-unknown-linux-gnu
           chmod +x /tmp/agg
-          /tmp/agg --quiet --theme monokai --font-size 18 --idle-time-limit 5 --last-frame-duration 6 \
+          /tmp/agg --quiet --theme monokai --font-size 16 --idle-time-limit 5 --last-frame-duration 6 \
             out/demo/tcu-demo.cast out/demo/tcu-demo.gif
           ffmpeg -y -loglevel error -i out/demo/tcu-demo.gif -movflags +faststart -pix_fmt yuv420p \
             -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 20 out/demo/tcu-demo.mp4
