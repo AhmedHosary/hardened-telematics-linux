@@ -14,6 +14,7 @@ on:
       - "boot/**"
       - "scripts/**"
       - "tests/qemu_boot_test.py"
+      - "tests/record_demo.py"
       - ".github/workflows/yocto.yml"
 
 permissions:
@@ -27,6 +28,8 @@ jobs:
   build-and-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    permissions:
+      contents: write  # only to push the demo recording to the demo-recordings branch
     steps:
       - uses: actions/checkout@v4
 
@@ -87,6 +90,72 @@ jobs:
 
       - if: always()
         run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Record the terminal demo (asciicast)
+        run: |
+          mkdir -p out/demo
+          python3 tests/record_demo.py --signed out/signed \
+            --rootfs build/tmp/deploy/images/qemuarm64/tcu-image-qemuarm64.rootfs.ext4 \
+            --cast out/demo/tcu-demo.cast --raw-log out/demo/demo-console.log
+
+      - name: Render the demo to GIF and MP4
+        run: |
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          curl -fsSL -o /tmp/agg https://github.com/asciinema/agg/releases/download/v1.7.0/agg-x86_64-unknown-linux-gnu
+          chmod +x /tmp/agg
+          /tmp/agg --quiet --theme monokai --font-size 18 --idle-time-limit 5 --last-frame-duration 6 \
+            out/demo/tcu-demo.cast out/demo/tcu-demo.gif
+          ffmpeg -y -loglevel error -i out/demo/tcu-demo.gif -movflags +faststart -pix_fmt yuv420p \
+            -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 20 out/demo/tcu-demo.mp4
+          ls -la out/demo
+
+      - name: Publish the demo to the demo-recordings branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out/demo
+          git init -q -b demo-recordings
+          git add tcu-demo.cast tcu-demo.gif tcu-demo.mp4 demo-console.log
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "Demo recording from run ${{ github.run_id }} (${GITHUB_SHA::7})"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" demo-recordings
+
+      # Everything needed to boot the image on a PC (Linux or WSL2), without the
+      # signing key: see docs/run-on-your-pc.md
+      - name: Package the image for running it on a PC
+        run: |
+          D=out/tcu-qemu
+          mkdir -p "$D"
+          cp out/signed/u-boot.bin out/signed/tcu-virt.dtb out/signed/boot.img "$D"/
+          cp build/tmp/deploy/images/qemuarm64/tcu-image-qemuarm64.rootfs.ext4 "$D"/rootfs.ext4
+          python3 - "$D" <<'PY'
+          import shutil, sys, tempfile
+          sys.path.insert(0, "tests")
+          from qemu_boot_test import make_bad_images
+          bad = make_bad_images("out/signed", tempfile.mkdtemp())
+          shutil.copy(bad["tampered kernel"], f"{sys.argv[1]}/tampered.img")
+          shutil.copy(bad["unsigned kernel"], f"{sys.argv[1]}/unsigned.img")
+          PY
+          cp scripts/run-qemu.sh "$D"/
+          cat > "$D"/run.sh <<'SH'
+          #!/usr/bin/env bash
+          # ./run.sh                -> boot the signed kernel
+          # ./run.sh tampered.img   -> U-Boot must refuse it
+          # ./run.sh unsigned.img   -> U-Boot must refuse it
+          # Quit QEMU: Ctrl-A then X
+          cd "$(dirname "$0")"
+          exec bash run-qemu.sh . rootfs.ext4 "${1:-boot.img}"
+          SH
+          chmod +x "$D"/*.sh
+          ls -la "$D"
+
+      - name: Upload the bootable image
+        uses: actions/upload-artifact@v4
+        with:
+          name: tcu-qemu-image
+          path: out/tcu-qemu
+          retention-days: 30
 
       - if: always()
         uses: actions/upload-artifact@v4
