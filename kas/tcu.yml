@@ -42,6 +42,12 @@ local_conf_header:
     # U-Boot for the verified boot chain, deployed next to the kernel
     EXTRA_IMAGEDEPENDS:append = " u-boot"
     KERNEL_IMAGETYPE = "Image"
+  slim: |
+    # A headless TCU needs no graphics, sound or GUI stacks: drop them so the
+    # build stays inside a hosted CI runner's time limit.
+    DISTRO_FEATURES:remove = "x11 wayland opengl vulkan alsa bluetooth wifi nfc 3g pulseaudio gobject-introspection-data"
+    PACKAGE_CLASSES = "package_ipk"
+    INHERIT:remove = "create-spdx"
   build: |
     INHERIT += "rm_work"
     BB_NUMBER_THREADS ?= "8"

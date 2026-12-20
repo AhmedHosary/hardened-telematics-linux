@@ -26,7 +26,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -58,7 +58,10 @@ jobs:
           key: yocto-scarthgap-${{ hashFiles('kas/**', 'meta-tcu/**', 'app/**') }}
           restore-keys: yocto-scarthgap-
 
+      # Step timeout below the job timeout, so the caches are still saved when a
+      # cold build runs out of time; the next run resumes from the shared state.
       - name: Build tcu-image
+        timeout-minutes: 320
         env:
           DL_DIR: ${{ github.workspace }}/build/downloads
           SSTATE_DIR: ${{ github.workspace }}/build/sstate-cache
