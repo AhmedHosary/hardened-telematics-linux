@@ -49,10 +49,12 @@ TOUR = [
     "ls /dev/mem; sysctl kernel.kptr_restrict kernel.dmesg_restrict kernel.yama.ptrace_scope",
     "# Now simulate a compromise: the payload runs 13 attacks from inside the service",
     "tcu-attack; sleep 8",
-    "journalctl -u tcu-app -o cat --no-pager | grep '\\[attack\\] step' | cut -d'|' -f1,2,4",
-    "# What SELinux stopped, and is the service back after the OOM kill?",
-    "dmesg | grep 'avc:  denied' | tail -n 3 | cut -c1-118",
+    "journalctl -u tcu-app -o cat --no-pager | grep -E '^\\[attack\\] step (0[1-9]|1[0-2])' | cut -d'|' -f1,2,4",
+    "# Step 13 grabbed 256 MiB: the cgroup memory limit killed it, systemd restarted it",
+    "dmesg | grep 'Memory cgroup out of memory' | sed -E 's/.*(Memory cgroup.*\\(tcu-app\\)).*/\\1/'",
     "systemctl is-active tcu-app",
+    "# Steps 6 and 11 are allowed by Linux permissions: SELinux is what stopped them",
+    "dmesg | grep 'denied.*tcu-app' | sed -E 's/.*(\\{ [a-z_]+ \\}).*(tcontext=[^ ]*) (tclass=[^ ]*).*/\\1 \\2 \\3/'",
 ]
 
 
@@ -145,7 +147,7 @@ def scene_signed(signed: str, rootfs: str, cast: Cast) -> None:
     cast.pause(1.0)  # hold on the signature check
     child.expect("Starting kernel", timeout=60)
     cast.pause(1.0)
-    cast.scale, cast.cap = 0.2, 0.15  # the emulated kernel and systemd boot, sped up
+    cast.scale, cast.cap = 0.1, 0.08  # the emulated kernel and systemd boot, sped up
     child.expect("login:", timeout=900)
     cast.scale, cast.cap = 1.0, 1.0
     cast.pause(1.0)
@@ -153,7 +155,7 @@ def scene_signed(signed: str, rootfs: str, cast: Cast) -> None:
     # log in and set up the shell without recording the plumbing
     cast.muted = True
     login(child)
-    child.sendline(f"export TERM=xterm-256color SYSTEMD_PAGER= SYSTEMD_COLORS=1; "
+    child.sendline(f"dmesg -n 1; export TERM=xterm-256color SYSTEMD_PAGER= SYSTEMD_COLORS=1; "
                    f"stty cols {WIDTH} rows {HEIGHT}; "
                    f"export PS1=\"$(printf '\\033]0;tcu\\007')root@$(hostname):~# \"")
     child.expect(PROMPT_RE, timeout=60)
